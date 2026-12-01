@@ -150,6 +150,21 @@ docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
 The script checks the archive's `REVISION` against the checkout and writes
 `BitBox-<APP_VERSION>-win64-installer.exe` to the current directory.
 
+### Verify a signed release
+
+Independently rebuild the release's exact source commit on Windows. From that source checkout on
+Linux with Docker installed, set `archive` to the reproduced tarball's absolute path and
+`installer_url` to the released installer's HTTPS URL.
+
+```sh
+image=$(bash frontends/qt/build-windows-packaging.sh)
+docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
+    -v "$PWD:/work:ro" -v "$archive:/input/build.tar.gz:ro" "$image" \
+    python3 frontends/qt/verify-windows-release.py /input/build.tar.gz "$installer_url"
+```
+
+This checks that the installer matches the reproduced build apart from signing differences.
+
 ## Android
 
 ### Build

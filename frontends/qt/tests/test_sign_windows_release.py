@@ -23,7 +23,7 @@ def run_tool(*command, cwd=None, input=None):
         raise AssertionError(result.stdout)
 
 
-class WindowsReleaseTest(unittest.TestCase):
+class WindowsReleaseFixture(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         temporary = tempfile.TemporaryDirectory()
@@ -46,7 +46,8 @@ class WindowsReleaseTest(unittest.TestCase):
         (source / "resources/win").mkdir(parents=True)
         (cls.checkout / "APP_VERSION").write_bytes(b"1.2.3\r\n")
         for name in ("sign-windows-release.py", "archive_windows.sh", "setup.nsi", "resources/win/icon.ico",
-                     "windows_release.py", "windows-packaging.Dockerfile", "windows-packaging-requirements.txt"):
+                     "windows_release.py", "windows-packaging.Dockerfile", "windows-packaging-requirements.txt",
+                     "verify-windows-release.py", "windows_release_verify.py"):
             shutil.copyfile(QT / name, source / name)
 
         fixture = root / "fixture"
@@ -98,18 +99,32 @@ exec "$REAL_OSSLSIGNCODE" "$@"
         self.signed = root / "signing calls"
         self.signed.mkdir()
 
+    def verification_env(self):
+        return {**os.environ, "TEST_CERT": str(self.cert),
+                "REAL_OSSLSIGNCODE": shutil.which("osslsigncode"),
+                "PATH": str(self.signer.parent) + os.pathsep + os.environ["PATH"]}
+
     def package(self, fail_signing="", trust_signer=True):
-        env = {**os.environ, "TEST_CERT": str(self.cert), "TEST_KEY": str(self.key),
-               "SIGNED": str(self.signed), "FAIL_SIGNING": fail_signing}
-        if trust_signer:
-            env["REAL_OSSLSIGNCODE"] = shutil.which("osslsigncode")
-            env["PATH"] = str(self.signer.parent) + os.pathsep + env["PATH"]
+        env = self.verification_env() if trust_signer else os.environ.copy()
+        env.update(TEST_CERT=str(self.cert), TEST_KEY=str(self.key),
+                   SIGNED=str(self.signed), FAIL_SIGNING=fail_signing)
         return subprocess.run(
             [sys.executable, self.source / "sign-windows-release.py", self.signer, self.bundle],
             cwd=self.output, env=env, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         )
 
+    def create_vendor_plugin(self):
+        plugins = self.source / "vendor plugins"
+        plugins.mkdir()
+        nsis = Path(os.environ.get("NSISDIR", "/usr/share/nsis"))
+        vendor_plugin = plugins / "UserInfo.dll"
+        run_tool("osslsigncode", "sign", "-certs", self.vendor_cert, "-key", self.vendor_key,
+                 "-in", nsis / "Plugins/x86-unicode/UserInfo.dll", "-out", vendor_plugin)
+        return vendor_plugin
+
+
+class WindowsReleaseTest(WindowsReleaseFixture):
     # The CLI signs the release binaries and preserves a vendor DLL whose root is absent on Linux.
     def test_signed_release(self):
         result = self.package()
@@ -247,15 +262,10 @@ exec "$REAL_OSSLSIGNCODE" "$@"
 
     # The uninstaller can embed an additional vendor-signed plug-in whose CA is absent on Linux.
     def test_presigned_additional_plugin(self):
-        plugins = self.source / "vendor plugins"
-        plugins.mkdir()
-        nsis = Path(os.environ.get("NSISDIR", "/usr/share/nsis"))
-        vendor_plugin = plugins / "UserInfo.dll"
-        run_tool("osslsigncode", "sign", "-certs", self.vendor_cert, "-key", self.vendor_key,
-                 "-in", nsis / "Plugins/x86-unicode/UserInfo.dll", "-out", vendor_plugin)
+        vendor_plugin = self.create_vendor_plugin()
         recipe = self.source / "setup.nsi"
         section = "Section /o -un.Main UNSEC0000"
-        recipe.write_text(f'!addplugindir /x86-unicode "{plugins}"\n' +
+        recipe.write_text(f'!addplugindir /x86-unicode "{vendor_plugin.parent}"\n' +
                           recipe.read_text().replace(section, section + "\nUserInfo::GetName"))
         result = self.package()
         self.assertEqual(result.returncode, 0, result.stdout)
