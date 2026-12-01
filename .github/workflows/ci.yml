@@ -59,6 +59,7 @@ jobs:
           docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
             -v "$GITHUB_WORKSPACE:/work:ro" "$IMAGE" \
             python3 -m unittest discover -s frontends/qt/tests -p 'test_*windows_release.py' -v
+          python3 -m unittest discover -s .github/scripts/tests -v
 
   playwright:
     runs-on: ubuntu-26.04

@@ -1,0 +1,74 @@
+name: Verify Windows release
+
+on:
+  workflow_dispatch:
+    inputs:
+      installer_url:
+        description: GitHub release page or HTTPS installer URL
+        required: true
+        type: string
+      source_ref:
+        description: Source commit or tag (required for URLs without a release tag)
+        type: string
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.release.outputs.commit }}
+      installer_url: ${{ steps.release.outputs.installer_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Resolve release and source commit
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INSTALLER_URL: ${{ inputs.installer_url }}
+          SOURCE_REF: ${{ inputs.source_ref }}
+        run: python3 .github/scripts/resolve-windows-release.py
+
+  rebuild:
+    needs: resolve
+    runs-on: windows-2022
+    outputs:
+      build-artifact-id: ${{ steps.build.outputs.build-artifact-id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
+          submodules: recursive
+      - name: Reproduce Windows build
+        id: build
+        uses: ./.github/actions/build-windows
+        with:
+          installer: 'false'
+
+  verify:
+    needs: [resolve, rebuild]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.rebuild.outputs.build-artifact-id }}
+          path: reproduced
+      - name: Build pinned packaging environment
+        id: tools
+        run: echo "image=$(bash frontends/qt/build-windows-packaging.sh)" >> "$GITHUB_OUTPUT"
+      - name: Compare release with the source build
+        env:
+          IMAGE: ${{ steps.tools.outputs.image }}
+          INSTALLER_URL: ${{ needs.resolve.outputs.installer_url }}
+        run: |
+          builds=(reproduced/BitBox-*-win64-build.tar.gz)
+          test "${#builds[@]}" -eq 1
+          docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
+            -v "$GITHUB_WORKSPACE:/work:ro" "$IMAGE" \
+            python3 frontends/qt/verify-windows-release.py "${builds[0]}" "$INSTALLER_URL"

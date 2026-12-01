@@ -165,6 +165,10 @@ docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
 
 This checks that the installer matches the reproduced build apart from signing differences.
 
+Alternatively, use **Actions → Verify Windows release → Run workflow** with a GitHub release page
+or installer URL. Supply `source_ref` for URLs without a release tag. The workflow performs the
+rebuild and verification, and also runs on publication; upload the installer before publishing.
+
 ## Android
 
 ### Build
