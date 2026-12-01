@@ -45,7 +45,8 @@ class WindowsReleaseTest(unittest.TestCase):
         source = cls.checkout / "frontends/qt"
         (source / "resources/win").mkdir(parents=True)
         (cls.checkout / "APP_VERSION").write_bytes(b"1.2.3\r\n")
-        for name in ("sign-windows-release.py", "archive_windows.sh", "setup.nsi", "resources/win/icon.ico"):
+        for name in ("sign-windows-release.py", "archive_windows.sh", "setup.nsi", "resources/win/icon.ico",
+                     "windows_release.py", "windows-packaging.Dockerfile", "windows-packaging-requirements.txt"):
             shutil.copyfile(QT / name, source / name)
 
         fixture = root / "fixture"

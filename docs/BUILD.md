@@ -132,26 +132,23 @@ and exits successfully when their contents match; otherwise it reports differenc
 
 ### Sign and package on Linux
 
-On the Linux signing machine, check out the release tag in a trusted clone. On Debian or Ubuntu,
-install the packaging tools:
+On Linux with Docker installed, check out the release tag in a trusted clone. From its root,
+set `archive` to the Windows build tarball. Place your `sign-file` executable, dependencies and
+credentials in `/path/to/signing-tools`. `sign-file` must sign and timestamp its file argument
+in place and exit nonzero on failure.
 
 ```sh
-sudo apt update
-sudo apt install git python3 nsis osslsigncode 7zip
-```
-
-From the clone's root, set `archive` to the Windows build tarball and run:
-
-```sh
-work=$(mktemp -d)
+work=$(mktemp -d) &&
 tar -xzf "$archive" -C "$work" &&
-    python3 frontends/qt/sign-windows-release.py /path/to/sign-file "$work"
+image=$(bash frontends/qt/build-windows-packaging.sh) &&
+docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
+    -v "$PWD:/work" -v "$work:/build:ro" \
+    -v /path/to/signing-tools:/signing:ro "$image" \
+    python3 frontends/qt/sign-windows-release.py /signing/sign-file /build
 ```
 
-`sign-file` takes one absolute EXE or DLL path, signs and timestamps it in place, and exits nonzero on failure.
 The script checks the archive's `REVISION` against the checkout and writes
 `BitBox-<APP_VERSION>-win64-installer.exe` to the current directory.
-If NSIS is installed outside `/usr/share/nsis`, set `NSISDIR` to the directory containing `Plugins/`.
 
 ## Android
 
